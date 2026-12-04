@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "component": "codereview-agent",
+  "role": "debugging-agent",
+  "capabilities": [
+    {
+      "id": "problem-router",
+      "summary": "Classify a reported problem and route it to the frontend, backend, ci or config_env agent",
+      "responsibility": "Collect signals, classify the problem (Jev or one LLM call), apply the routing and sensitivity policy from agents.yaml, then run the chosen agents",
+      "entrypoints": [
+        {"path": "src/router/pipeline.py", "symbol": "RoutedAnalysis"},
+        {"path": "src/router/classifier.py", "symbol": "Classifier"},
+        {"path": "src/router/policy.py", "symbol": "decide"},
+        {"path": "src/router/sensitivity.py", "symbol": "project_is_sensitive"}
+      ],
+      "references": ["agents.yaml"],
+      "out_of_scope": ["Apply a fix to the analysed project"]
+    },
+    {
+      "id": "specialist-agents",
+      "summary": "The frontend, backend, ci and config_env agents with their models, tools and turn limits",
+      "responsibility": "Run each agent's tool loop over the repo-tools and knowledge-base MCP servers and the browser tools, and return a fix plan",
+      "entrypoints": [
+        {"path": "src/agents/multi_agent.py", "symbol": "MultiAgentAnalyzer"},
+        {"path": "src/agents/universal_agent.py", "symbol": "UniversalAgent"},
+        {"path": "src/agents/mcp_tools.py", "symbol": "ToolBox"},
+        {"path": "agents.yaml"}
+      ],
+      "references": ["src/agents/llm.py"]
+    },
+    {
+      "id": "repo-tools-mcp-server",
+      "summary": "Read-only MCP server with list_files, read_file and search_code, sandboxed to MCP_REPO_ROOT",
+      "responsibility": "Give the agents read access to one project directory and nothing outside it",
+      "entrypoints": [
+        {"path": "src/repo_tools/repo_server.py", "symbol": "list_files"},
+        {"path": "src/repo_tools/repo_server.py", "symbol": "read_file"},
+        {"path": "src/repo_tools/repo_server.py", "symbol": "search_code"}
+      ],
+      "out_of_scope": ["Write to the analysed project"]
+    },
+    {
+      "id": "kb-mcp-server",
+      "summary": "MCP server over one project's knowledge base: query_kb and get_page",
+      "responsibility": "Keyword search over knowledge-base pages, and their maintenance commands (graph, lint, calibration)",
+      "entrypoints": [
+        {"path": "src/kb/kb_server.py", "symbol": "query_kb"},
+        {"path": "src/kb/kb_server.py", "symbol": "get_page"},
+        {"path": "src/kb/cli.py", "symbol": "main"}
+      ]
+    },
+    {
+      "id": "analysis-api",
+      "summary": "FastAPI server: health check and the WebSocket the extension sends problems and feedback to",
+      "responsibility": "Run an analysis per request, relay browser-tool calls to the extension, verify fixes and record feedback",
+      "entrypoints": [
+        {"path": "src/main.py", "symbol": "websocket_endpoint"},
+        {"path": "src/main.py", "symbol": "health_check"},
+        {"path": "src/verify.py", "symbol": "evaluate"}
+      ],
+      "references": ["src/config.py"]
+    },
+    {
+      "id": "devtools-extension",
+      "summary": "Chrome extension (Manifest V3) with a side panel that reports a page problem and supplies screenshots, elements and console/network errors",
+      "responsibility": "Capture the page state the agents ask for and send it to the analysis API",
+      "entrypoints": [
+        {"path": "extension/manifest.json"},
+        {"path": "extension/background.js"},
+        {"path": "extension/content.js"},
+        {"path": "extension/popup.js"}
+      ],
+      "out_of_scope": ["Run the analysis itself"]
+    },
+    {
+      "id": "smoke-test",
+      "summary": "End-to-end run of the routed analysis against real models on a fixture project",
+      "responsibility": "Check routing and agent answers with real OpenRouter calls; skips without OPENROUTER_API_KEY",
+      "entrypoints": [{"path": "scripts/smoke_test.py"}],
+      "references": [".github/workflows/smoke.yml"]
+    }
+  ]
+}
